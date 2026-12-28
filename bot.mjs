@@ -31,6 +31,17 @@ async function handleUpdate(update) {
 
   store.setOffset(update.update_id);
 
+  // Only the owner gets answers. The first chat that ever writes claims the
+  // bot unless OWNER_ID is set, so nobody else can spend the key or write memory.
+  const ownerId = process.env.OWNER_ID ? String(process.env.OWNER_ID) : store.owner;
+  if (!ownerId) {
+    store.setOwner(chatId);
+    console.log('[bot] first chat claimed as owner:', chatId);
+  } else if (String(chatId) !== ownerId) {
+    console.log('[bot] ignored a message from a non-owner chat', chatId);
+    return;
+  }
+
   const text = (message.text || '').trim();
   console.log('[bot] message from', chatId, JSON.stringify(text.slice(0, 60)));
   if (!text) {
