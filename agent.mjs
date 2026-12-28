@@ -60,6 +60,14 @@ ${historyBlock(store, chatId)}
 ${today()}`;
 }
 
+function generationConfig(model) {
+  const config = { maxOutputTokens: 4096 };
+  // Gemini 2.5 Flash thinks by default, and on short limits that can eat the
+  // whole answer and leave nothing visible. Turn it off so a reply always comes.
+  if (/2\.5/.test(String(model))) config.thinkingConfig = { thinkingBudget: 0 };
+  return config;
+}
+
 export function buildAgent(store, chatId, model) {
   const remember = new FunctionTool({
     name: 'remember',
@@ -97,6 +105,7 @@ export function buildAgent(store, chatId, model) {
     name: 'lina',
     description: 'المساعدة الشخصية ديال محمد: كتبحث فالويب، كتحل التمارين، وكتفكر.',
     model,
+    generateContentConfig: generationConfig(model),
     instruction: instruction(store, chatId),
     tools: [searchTool, remember, recall],
   });
