@@ -1,0 +1,16 @@
+{
+  "name": "lina-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lina - Mohamed's own AI agent on Telegram, built with Google ADK for TypeScript",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "start": "node bot.mjs"
+  },
+  "dependencies": {
+    "@google/adk": "^2.7.0"
+  }
+}
