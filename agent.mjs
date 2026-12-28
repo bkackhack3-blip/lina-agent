@@ -117,15 +117,22 @@ export async function answer({ store, chatId, text, userId, model }) {
   const runner = new Runner({ appName: 'lina', agent, sessionService });
 
   let out = '';
+  const shapes = [];
   const events = runner.runEphemeral({
     userId: String(userId || chatId),
     newMessage: { parts: [{ text }] },
   });
   for await (const event of events) {
-    if (isFinalResponse(event)) {
-      const chunk = textOf(event);
-      if (chunk) out = chunk;
+    if (event && event.errorCode) {
+      throw new Error(`model error ${event.errorCode}: ${event.errorMessage || ''}`);
     }
+    const parts = (event && event.content && event.content.parts) || [];
+    if (parts.length) shapes.push(JSON.stringify(parts).slice(0, 200));
+    const chunk = textOf(event);
+    if (chunk) out = chunk;
+  }
+  if (!out.trim()) {
+    console.error('[agent] no text in the response. events:', shapes.join(' | ').slice(0, 1200));
   }
   return out.trim();
 }
