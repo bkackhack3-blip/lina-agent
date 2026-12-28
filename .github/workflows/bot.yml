@@ -24,6 +24,7 @@ jobs:
           GOOGLE_GENAI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MEMORY_SECRET: ${{ secrets.MEMORY_KEY }}
           MODEL_NAME: gemini-3.5-flash-lite
+          OWNER_ID: "8994935505"
       - if: always()
         run: |
           git config user.name lina-bot
