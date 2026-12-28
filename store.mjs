@@ -1,5 +1,6 @@
 // Memory store: keeps facts and the last turns of every chat in one encrypted
-// file, and commits it back to the repo so memory survives between runs.
+// file, plus the poll offset and the owner chat id in a plain file.
+// Both files are committed back to the repo so state survives between runs.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -7,12 +8,14 @@ import { execFile } from 'node:child_process';
 
 const DATA_DIR = path.resolve('data');
 const DATA_FILE = path.join(DATA_DIR, 'memory.enc');
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const MAX_FACTS = 200;
 const MAX_TURNS = 24;
 const COMMIT_DEBOUNCE_MS = 60_000;
 
+// The key lives only in GitHub Actions secrets, never in the repo.
 const secret = process.env.MEMORY_SECRET || process.env.TELEGRAM_BOT_TOKEN || 'local-dev';
-const KEY = crypto.scryptSync(secret, 'lina-store-v1', 32);
+const KEY = crypto.scryptSync(secret, 'lina-store-v2', 32);
 
 function encrypt(obj) {
   const iv = crypto.randomBytes(12);
@@ -28,8 +31,7 @@ function decrypt(b64) {
   const body = raw.subarray(28);
   const decipher = crypto.createDecipheriv('aes-256-gcm', KEY, iv);
   decipher.setAuthTag(tag);
-  const json = Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
-  return JSON.parse(json);
+  return JSON.parse(Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8'));
 }
 
 function run(cmd, args) {
@@ -42,7 +44,8 @@ function run(cmd, args) {
 
 export class Store {
   constructor() {
-    this.data = { chats: {}, offset: 0 };
+    this.data = { chats: {} };
+    this.state = { offset: 0, owner: null };
     this.dirty = false;
     this.commitTimer = null;
     this.load();
@@ -50,9 +53,17 @@ export class Store {
 
   load() {
     try {
+      if (fs.existsSync(STATE_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+        if (parsed && typeof parsed === 'object') this.state = { ...this.state, ...parsed };
+      }
+    } catch (err) {
+      console.error('[store] could not read state file:', err.message);
+    }
+    try {
       if (fs.existsSync(DATA_FILE)) {
         const parsed = decrypt(fs.readFileSync(DATA_FILE, 'utf8'));
-        if (parsed && typeof parsed === 'object') this.data = { chats: {}, offset: 0, ...parsed };
+        if (parsed && typeof parsed === 'object') this.data = { chats: {}, ...parsed };
       }
     } catch (err) {
       console.error('[store] could not read memory file, starting empty:', err.message);
@@ -60,14 +71,23 @@ export class Store {
   }
 
   get offset() {
-    return this.data.offset || 0;
+    return this.state.offset || 0;
   }
 
   setOffset(id) {
-    if (typeof id === 'number' && id > (this.data.offset || 0)) {
-      this.data.offset = id;
+    if (typeof id === 'number' && id > (this.state.offset || 0)) {
+      this.state.offset = id;
       this.touch();
     }
+  }
+
+  get owner() {
+    return this.state.owner ? String(this.state.owner) : null;
+  }
+
+  setOwner(chatId) {
+    this.state.owner = String(chatId);
+    this.touch();
   }
 
   chat(chatId) {
@@ -140,6 +160,7 @@ export class Store {
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       fs.writeFileSync(DATA_FILE, encrypt(this.data), 'utf8');
+      fs.writeFileSync(STATE_FILE, `${JSON.stringify(this.state, null, 2)}\n`, 'utf8');
       this.dirty = false;
       return true;
     } catch (err) {
@@ -148,16 +169,16 @@ export class Store {
     }
   }
 
-  // Commits the memory file so the next Actions run starts with it.
+  // Commits state so the next Actions run starts where this one stopped.
   async commit() {
     if (process.env.GITHUB_ACTIONS !== 'true') return;
-    if (!fs.existsSync(DATA_FILE)) return;
-    const add = await run('git', ['add', 'data/memory.enc']);
+    if (!fs.existsSync(DATA_FILE) && !fs.existsSync(STATE_FILE)) return;
+    const add = await run('git', ['add', 'data']);
     if (!add.ok) return console.error('[git] add failed:', add.out);
     const commit = await run('git', [
       '-c', 'user.name=lina-bot',
       '-c', 'user.email=lina-bot@users.noreply.github.com',
-      'commit', '-m', `memory ${new Date().toISOString()}`,
+      'commit', '-m', `state ${new Date().toISOString()}`,
     ]);
     if (!commit.ok) {
       if (!/nothing to commit|no changes added/i.test(commit.out)) console.error('[git] commit:', commit.out);
