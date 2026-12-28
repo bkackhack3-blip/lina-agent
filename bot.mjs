@@ -3,7 +3,7 @@ import { Store } from './store.mjs';
 import { answer } from './agent.mjs';
 import { getMe, poll, sendMessage, typing } from './telegram.mjs';
 
-const PRIMARY_MODEL = process.env.MODEL_NAME || 'gemini-2.5-flash';
+const PRIMARY_MODEL = process.env.MODEL_NAME || 'gemini-3.5-flash-lite';
 const FALLBACK_MODEL = process.env.FALLBACK_MODEL_NAME || 'gemini-flash-latest';
 const MAX_RUN_MINUTES = Number(process.env.MAX_RUN_MINUTES || 330);
 
@@ -32,6 +32,7 @@ async function handleUpdate(update) {
   store.setOffset(update.update_id);
 
   const text = (message.text || '').trim();
+  console.log('[bot] message from', chatId, JSON.stringify(text.slice(0, 60)));
   if (!text) {
     if (message.photo || message.document) {
       await sendMessage(chatId, 'دابا كنقرا غير الكتابة. الصور غادي نجيبها من بعد.');
@@ -101,6 +102,7 @@ async function handleUpdate(update) {
 
   store.addTurn(chatId, 'assistant', reply);
   await sendMessage(chatId, reply);
+  console.log('[bot] replied to', chatId, 'chars', reply.length);
 }
 
 async function shutdown(reason) {
